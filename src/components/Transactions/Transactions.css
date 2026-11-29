@@ -341,3 +341,78 @@
     padding: 14px;
   }
 }
+
+/* The grid's minimum list area also provides a safe dashboard-scroll fallback
+   when alerts or a short viewport leave too little room for all controls. */
+.app-shell--transactions .transactions {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(min-content, 1fr) 52px;
+  flex: 1 0 0;
+  min-height: min-content;
+  padding-bottom: 0;
+  row-gap: 12px;
+}
+.app-shell--transactions .transactions__back {
+  justify-self: start;
+}
+.app-shell--transactions .transactions__heading {
+  margin: 6px 0 0;
+}
+.app-shell--transactions .transactions__notice {
+  margin: 0;
+}
+.app-shell--transactions .transactions__layout {
+  min-height: 200px;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+.app-shell--transactions .transactions__main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.app-shell--transactions .transactions__summary {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+.app-shell--transactions .transactions__table {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.app-shell--transactions .transactions__table > :not(.transactions__scroll) {
+  flex-shrink: 0;
+}
+.app-shell--transactions .transactions__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 8px;
+}
+.app-shell--transactions .transactions__details {
+  min-height: 0;
+  overflow-y: auto;
+}
+.app-shell--transactions .transactions__add {
+  position: static;
+  justify-self: end;
+}
+@media (max-width: 1250px) {
+  .app-shell--transactions .transactions__layout--with-details {
+    grid-template-rows: minmax(200px, 1fr) auto;
+  }
+  .app-shell--transactions .transactions__details {
+    max-height: 300px;
+  }
+}
+@media (max-width: 520px) {
+  /* The existing summary stacks here; reserve its two rows plus table chrome. */
+  .app-shell--transactions .transactions__layout {
+    min-height: 300px;
+  }
+  .app-shell--transactions .transactions__layout--with-details {
+    grid-template-rows: minmax(300px, 1fr) auto;
+  }
+}

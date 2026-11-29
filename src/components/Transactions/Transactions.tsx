@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { demonstrationOperations } from '../../data/transactions';
 import { formatCurrency } from '../../utils/formatters';
 import './Transactions.css';
@@ -12,9 +12,11 @@ const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
 
 interface TransactionsProps {
   onBack: () => void;
+  onAdd?: () => void;
+  children?: ReactNode;
 }
 
-export function Transactions({ onBack }: TransactionsProps) {
+export function Transactions({ onBack, onAdd, children }: TransactionsProps) {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
 
@@ -54,6 +56,7 @@ export function Transactions({ onBack }: TransactionsProps) {
         <h1 id="transactions-title">Movimentações</h1>
         <p>Histórico de compras e vendas da sua carteira.</p>
       </header>
+      {children}
       <p className="transactions__notice" role="note">
         <strong>Prévia de demonstração.</strong> Dados fictícios do design, sem
         vínculo com a carteira selecionada. Histórico real ainda não disponível.
@@ -198,9 +201,16 @@ export function Transactions({ onBack }: TransactionsProps) {
       <button
         className="transactions__add"
         type="button"
-        disabled
-        aria-label="Adicionar movimentação — em breve"
-        title="Cadastro manual ainda não disponível"
+        disabled={!onAdd}
+        onClick={onAdd}
+        aria-label={
+          onAdd ? 'Registrar operação' : 'Adicionar movimentação — em breve'
+        }
+        title={
+          onAdd
+            ? 'Registrar operação'
+            : 'Cadastro manual ainda não disponível'
+        }
       >
         +
       </button>

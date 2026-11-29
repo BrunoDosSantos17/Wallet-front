@@ -23,7 +23,8 @@ export function SummaryStrip({ walletInfo }: SummaryStripProps) {
       value: hasPatrimony
         ? formatCurrency(walletInfo.patrimonioTotal!)
         : 'Indisponível',
-      detail: hasPatrimony ? null : 'Sem valor de mercado informado',
+      detail: !hasPatrimony ? 'Sem valor de mercado informado' : walletInfo.avisos?.includes('PatrimonioParcial')
+        ? 'Valor parcial; há cotações sem moeda BRL comprovada ou indisponíveis' : null,
       tone: 'info',
     },
     {

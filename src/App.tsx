@@ -17,6 +17,7 @@ import { RecentActivity } from './components/RecentActivity/RecentActivity';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { SummaryStrip } from './components/SummaryStrip/SummaryStrip';
 import { Transactions } from './components/Transactions/Transactions';
+import { TransactionForm } from './components/TransactionForm/TransactionForm';
 import type {
   Allocation,
   AssetClass,
@@ -48,7 +49,7 @@ function toAllocation(
   assets?: WalletAsset[],
 ): Allocation {
   return {
-    id: distribution.nomeAtivo.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-'),
+    id: distribution.nomeAtivo,
     name: distribution.nomeAtivo,
     amount: Number(distribution.valor),
     percentage: Number(
@@ -65,11 +66,12 @@ function toAllocation(
 
 function App() {
   const [activeItem, setActiveItem] = useState('Visão geral');
+  const [isRegisteringTransaction, setIsRegisteringTransaction] = useState(false);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const [selectedClass, setSelectedClass] = useState<AssetClass | null>(null);
   const [isDarkTheme, setIsDarkTheme] = useState(false);
   const [isViewingEquities, setIsViewingEquities] = useState(false);
-  const [selectedAssetName, setSelectedAssetName] = useState('Ações');
+  const [selectedAssetType, setSelectedAssetType] = useState('STOCK');
   const [selectedWallet, setSelectedWallet] = useState<WalletResponse | null>(
     null,
   );
@@ -100,6 +102,7 @@ function App() {
     useState(false);
 
   const selectWallet = useCallback((wallet: WalletResponse) => {
+    setIsRegisteringTransaction(false);
     activeWalletId.current = wallet.id;
     request.current.version += 1;
     request.current.controller?.abort();
@@ -165,7 +168,7 @@ function App() {
         setWalletAssetsError(null);
       } else {
         setWalletAssetsError(
-          'Não foi possível atualizar os ativos. A contagem por classe pode estar desatualizada ou indisponível.',
+          'Não foi possível atualizar os ativos. Posições e contagem por classe podem estar desatualizadas ou indisponíveis.',
         );
       }
       setIsWalletRefreshing(false);
@@ -215,10 +218,11 @@ function App() {
   }
 
   function handleNavigate(item: string) {
+    setIsRegisteringTransaction(false);
     setActiveItem(item);
     if (item === 'Carteira') {
       setIsViewingEquities(false);
-      setSelectedAssetName('Ações');
+      setSelectedAssetType('STOCK');
     }
   }
 
@@ -226,6 +230,12 @@ function App() {
     walletInfo?.distribuicao.map((distribution, index) =>
       toAllocation(distribution, index, walletAssets ?? undefined),
     ) ?? [];
+  function openAssetClass(assetType: string) {
+    setSelectedClass(assetType);
+    setSelectedAssetType(assetType);
+    setActiveItem('Carteira');
+    setIsViewingEquities(true);
+  }
   const hasPatrimony =
     typeof walletInfo?.patrimonioTotal === 'number' &&
     Number.isFinite(walletInfo.patrimonioTotal);
@@ -236,7 +246,7 @@ function App() {
 
   return (
     <AlertProvider>
-      <div className={`app-shell ${isDarkTheme ? 'app-shell--dark' : ''}`}>
+      <div className={`app-shell ${isDarkTheme ? 'app-shell--dark' : ''}${walletId !== null && activeItem === 'Movimentações' ? ' app-shell--transactions' : ''}`}>
         <Sidebar
           activeItem={activeItem}
           isExpanded={isSidebarExpanded}
@@ -303,20 +313,40 @@ function App() {
             <Transactions
               key={walletId}
               onBack={() => handleNavigate('Carteira')}
-            />
+              onAdd={() => setIsRegisteringTransaction(true)}
+            >
+              {isRegisteringTransaction && (
+                <TransactionForm
+                  key={`manual-${walletId}`}
+                  walletId={walletId}
+                  onClose={() => setIsRegisteringTransaction(false)}
+                  onComplete={() => void refreshWalletInfo()}
+                />
+              )}
+            </Transactions>
           ) : activeItem === 'Carteira' ? (
             isViewingEquities ? (
               <Equities
                 onBack={() => setIsViewingEquities(false)}
-                title={selectedAssetName}
+                assetType={selectedAssetType}
+                walletName={walletName}
+                positions={walletAssets}
+                allocation={allocations.find(
+                  item => item.id === selectedAssetType,
+                )}
+                isLoading={isWalletRefreshing}
+                error={walletAssetsError}
               />
             ) : (
               <Portfolio
                 onBack={() => setActiveItem('Visão geral')}
-                onOpenAsset={name => {
-                  setSelectedAssetName(name);
-                  setIsViewingEquities(true);
-                }}
+                onOpenAsset={openAssetClass}
+                walletName={walletName}
+                positions={walletAssets}
+                allocations={allocations}
+                totalAmount={walletInfo?.patrimonioTotal ?? null}
+                isLoading={isWalletRefreshing}
+                error={walletAssetsError}
               />
             )
           ) : (
@@ -331,7 +361,7 @@ function App() {
                       <PortfolioAllocation
                         allocations={allocations}
                         selectedClass={selectedClass}
-                        onSelect={setSelectedClass}
+                        onSelect={openAssetClass}
                         totalAmount={walletInfo.patrimonioTotal}
                       />
                     ) : (
@@ -346,7 +376,8 @@ function App() {
                     <HoldingsPreview
                       allocations={allocations}
                       selectedClass={selectedClass}
-                      onSelect={setSelectedClass}
+                      onSelect={openAssetClass}
+                      onOpenPortfolio={() => handleNavigate('Carteira')}
                     />
                   )}
                 </>

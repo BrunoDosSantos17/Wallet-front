@@ -1,5 +1,47 @@
 export type AssetClass = string;
 
+export type TransactionType = 'BUY' | 'SELL';
+
+export interface CreateTransactionRequest {
+  walletId: number;
+  ticker: string;
+  type: TransactionType;
+  assetType: string;
+  currency: string;
+  conversion?: {
+    mode: 'CURRENT' | 'MANUAL';
+    rate?: string;
+    positionVersion: number;
+    operationKey: string;
+  };
+  // Decimal text is transported as a JSON number without a Number round-trip.
+  quantity: string;
+  price: string;
+  date: string;
+}
+
+export interface CreateTransactionResponse {
+  nameWallet: string;
+  nameAsset: string;
+  quantity: number;
+  price: number;
+  date: string;
+  // I2 extensions are not deployed in every backend checkout.
+  id?: number;
+  type?: TransactionType;
+  ticker?: string;
+  transactionDate?: string;
+  currency?: string | null;
+  originalCurrency?: string | null;
+  originalPrice?: number | null;
+  exchangeRate?: string | null;
+}
+
+export interface TransactionOptions {
+  assetTypes: Array<{ code: string; label: string }>;
+  currencies: Array<{ code: string; label: string }>;
+}
+
 export interface Allocation {
   id: AssetClass;
   name: string;
@@ -18,8 +60,17 @@ export interface WalletDistribution {
 }
 
 export interface WalletAsset {
+  currency?: string | null;
+  quoteCurrency?: string | null;
   tipo: string;
   ticker: string;
+  assetName: string;
+  quantity: number;
+  averagePrice: number;
+  totalCost: number;
+  currentPrice: number | null;
+  marketValue: number | null;
+  lastPriceUpdate: string | null;
 }
 
 export interface WalletBasicInfo {

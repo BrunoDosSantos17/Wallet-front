@@ -7,12 +7,14 @@ interface HoldingsPreviewProps {
   allocations: Allocation[];
   selectedClass: AssetClass | null;
   onSelect: (assetClass: AssetClass) => void;
+  onOpenPortfolio: () => void;
 }
 
 export function HoldingsPreview({
   allocations,
   selectedClass,
   onSelect,
+  onOpenPortfolio,
 }: HoldingsPreviewProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const displayedAllocations = isExpanded
@@ -23,7 +25,7 @@ export function HoldingsPreview({
     <section className="holdings-preview card">
       <header>
         <h2>Por classe de ativo</h2>
-        <button type="button">
+        <button type="button" onClick={onOpenPortfolio}>
           Ver análise completa <span aria-hidden="true">→</span>
         </button>
       </header>

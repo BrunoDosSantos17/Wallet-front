@@ -15,6 +15,13 @@ function metric(label: string) {
 }
 
 describe('C8 — resumo financeiro', () => {
+  it('sinaliza patrimônio parcial apenas quando a API informa cotação sem BRL comprovado', () => {
+    render(<SummaryStrip walletInfo={{ ...empty, patrimonioTotal: 20, ativosCarteira: 3, avisos: ['PatrimonioParcial'] }} />);
+    expect(metric('Patrimônio total').getByText(/R\$\s*20,00/)).toBeTruthy();
+    expect(metric('Patrimônio total').getByText('Valor parcial; há cotações sem moeda BRL comprovada ou indisponíveis')).toBeTruthy();
+    expect(screen.queryByText('Valor parcial; conversão de USD indisponível')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('preserva zero legítimo em carteira vazia sem inventar posições ou renda', () => {
     render(<SummaryStrip walletInfo={empty} />);
     expect(metric('Patrimônio total').getByText(/R\$\s*0,00/)).toBeTruthy();
