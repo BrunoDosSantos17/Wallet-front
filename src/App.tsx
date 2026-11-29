@@ -16,6 +16,8 @@ import { PortfolioAllocation } from './components/PortfolioAllocation/PortfolioA
 import { RecentActivity } from './components/RecentActivity/RecentActivity';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { SummaryStrip } from './components/SummaryStrip/SummaryStrip';
+import { Transactions } from './components/Transactions/Transactions';
+import { TransactionForm } from './components/TransactionForm/TransactionForm';
 import type {
   Allocation,
   AssetClass,
@@ -25,6 +27,11 @@ import type {
 } from './types/portfolio';
 import { AssetPriceSchedulerAction } from './types/scheduler';
 import './App.css';
+import {
+  AlertCard,
+  AlertProvider,
+  AlertRegion,
+} from './components/AlertCards/AlertCards';
 
 const allocationColors = ['#4b8f6a', '#cc942e', '#4e789e', '#b76d6d'];
 
@@ -42,26 +49,29 @@ function toAllocation(
   assets?: WalletAsset[],
 ): Allocation {
   return {
-    id: distribution.nomeAtivo.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-'),
+    id: distribution.nomeAtivo,
     name: distribution.nomeAtivo,
     amount: Number(distribution.valor),
     percentage: Number(
       distribution.percentual.replace('%', '').replace(',', '.'),
     ),
-    assetCount: assets
-      ? countDistinctAssetsByType(assets, distribution.nomeAtivo)
-      : null,
+    assetCount:
+      distribution.quantidadeAtivos ??
+      (assets
+        ? countDistinctAssetsByType(assets, distribution.nomeAtivo)
+        : null),
     color: allocationColors[index % allocationColors.length],
   };
 }
 
 function App() {
   const [activeItem, setActiveItem] = useState('Visão geral');
+  const [isRegisteringTransaction, setIsRegisteringTransaction] = useState(false);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const [selectedClass, setSelectedClass] = useState<AssetClass | null>(null);
   const [isDarkTheme, setIsDarkTheme] = useState(false);
   const [isViewingEquities, setIsViewingEquities] = useState(false);
-  const [selectedAssetName, setSelectedAssetName] = useState('Ações');
+  const [selectedAssetType, setSelectedAssetType] = useState('STOCK');
   const [selectedWallet, setSelectedWallet] = useState<WalletResponse | null>(
     null,
   );
@@ -92,6 +102,7 @@ function App() {
     useState(false);
 
   const selectWallet = useCallback((wallet: WalletResponse) => {
+    setIsRegisteringTransaction(false);
     activeWalletId.current = wallet.id;
     request.current.version += 1;
     request.current.controller?.abort();
@@ -157,7 +168,7 @@ function App() {
         setWalletAssetsError(null);
       } else {
         setWalletAssetsError(
-          'Não foi possível atualizar os ativos. A contagem por classe pode estar desatualizada ou indisponível.',
+          'Não foi possível atualizar os ativos. Posições e contagem por classe podem estar desatualizadas ou indisponíveis.',
         );
       }
       setIsWalletRefreshing(false);
@@ -207,10 +218,11 @@ function App() {
   }
 
   function handleNavigate(item: string) {
+    setIsRegisteringTransaction(false);
     setActiveItem(item);
     if (item === 'Carteira') {
       setIsViewingEquities(false);
-      setSelectedAssetName('Ações');
+      setSelectedAssetType('STOCK');
     }
   }
 
@@ -218,80 +230,48 @@ function App() {
     walletInfo?.distribuicao.map((distribution, index) =>
       toAllocation(distribution, index, walletAssets ?? undefined),
     ) ?? [];
+  function openAssetClass(assetType: string) {
+    setSelectedClass(assetType);
+    setSelectedAssetType(assetType);
+    setActiveItem('Carteira');
+    setIsViewingEquities(true);
+  }
+  const hasPatrimony =
+    typeof walletInfo?.patrimonioTotal === 'number' &&
+    Number.isFinite(walletInfo.patrimonioTotal);
+
+  const isOverview = !['Importação', 'Movimentações', 'Carteira'].includes(
+    activeItem,
+  );
 
   return (
-    <div className={`app-shell ${isDarkTheme ? 'app-shell--dark' : ''}`}>
-      <Sidebar
-        activeItem={activeItem}
-        isExpanded={isSidebarExpanded}
-        onWalletCreated={wallet => {
-          setWallets(current => [...current, wallet]);
-          selectWallet(wallet);
-        }}
-        onWalletSelected={wallet => {
-          if (wallet.id !== walletId) selectWallet(wallet);
-        }}
-        onRetryWallets={() => {
-          setIsLoadingWallets(true);
-          setWalletsError(null);
-          setWalletListAttempt(attempt => attempt + 1);
-        }}
-        wallets={wallets}
-        walletsError={walletsError}
-        isLoadingWallets={isLoadingWallets}
-        onNavigate={handleNavigate}
-        onToggle={() => setIsSidebarExpanded(expanded => !expanded)}
-        walletId={walletId}
-        walletName={walletName}
-      />
-      <main className="dashboard">
-        {walletInfoError && (
-          <p className="dashboard__status" role="alert">
-            {walletInfoError}
-          </p>
-        )}
-        {walletAssetsError && (
-          <p className="dashboard__status" role="alert">
-            {walletAssetsError}
-          </p>
-        )}
-        {synchronizationError && (
-          <p className="dashboard__status" role="alert">
-            {synchronizationError}
-          </p>
-        )}
-        {walletId === null ? (
-          <p className="dashboard__status" role="status">
-            {isLoadingWallets
-              ? 'Carregando carteiras...'
-              : walletsError
-                ? 'A lista de carteiras está indisponível. Tente novamente.'
-                : 'Nenhuma carteira cadastrada. Crie uma carteira no menu lateral para começar.'}
-          </p>
-        ) : activeItem === 'Importação' ? (
-          <ImportTransactions
-            key={walletId}
-            walletId={walletId}
-            walletName={walletName}
-            onComplete={() => void refreshWalletInfo()}
-          />
-        ) : activeItem === 'Carteira' ? (
-          isViewingEquities ? (
-            <Equities
-              onBack={() => setIsViewingEquities(false)}
-              title={selectedAssetName}
-            />
-          ) : (
-            <Portfolio
-              onBack={() => setActiveItem('Visão geral')}
-              onOpenAsset={name => {
-                setSelectedAssetName(name);
-                setIsViewingEquities(true);
-              }}
-            />
-          )
-        ) : (
-          <>
+    <AlertProvider>
+      <div className={`app-shell ${isDarkTheme ? 'app-shell--dark' : ''}${walletId !== null && activeItem === 'Movimentações' ? ' app-shell--transactions' : ''}`}>
+        <Sidebar
+          activeItem={activeItem}
+          isExpanded={isSidebarExpanded}
+          onWalletCreated={wallet => {
+            setWallets(current => [...current, wallet]);
+            selectWallet(wallet);
+          }}
+          onWalletSelected={wallet => {
+            if (wallet.id !== walletId) selectWallet(wallet);
+          }}
+          onRetryWallets={() => {
+            setIsLoadingWallets(true);
+            setWalletsError(null);
+            setWalletListAttempt(attempt => attempt + 1);
+          }}
+          wallets={wallets}
+          walletsError={walletsError}
+          isLoadingWallets={isLoadingWallets}
+          onNavigate={handleNavigate}
+          onToggle={() => setIsSidebarExpanded(expanded => !expanded)}
+          walletId={walletId}
+          walletName={walletName}
+        />
+        <main className="dashboard">
+          {walletId !== null && isOverview && (
             <PageHeader
               isDarkTheme={isDarkTheme}
               isRefreshing={isWalletRefreshing}
@@ -301,35 +281,116 @@ function App() {
               onSynchronizationToggle={() => void handleSynchronizationToggle()}
               onThemeToggle={() => setIsDarkTheme(isDark => !isDark)}
             />
-            {isWalletRefreshing && !walletInfo ? (
-              <DashboardSkeleton />
-            ) : walletInfo ? (
-              <>
-                <SummaryStrip walletInfo={walletInfo} />
-                <div className="dashboard__top">
-                  <PortfolioAllocation
-                    allocations={allocations}
-                    selectedClass={selectedClass}
-                    onSelect={setSelectedClass}
-                    totalAmount={walletInfo.patrimonioTotal}
-                  />
-                  <RecentActivity />
-                </div>
-                <HoldingsPreview
-                  allocations={allocations}
-                  selectedClass={selectedClass}
-                  onSelect={setSelectedClass}
+          )}
+          <AlertRegion />
+          {walletInfoError && (
+            <AlertCard title="Dados da carteira">{walletInfoError}</AlertCard>
+          )}
+          {walletAssetsError && (
+            <AlertCard title="Ativos da carteira">
+              {walletAssetsError}
+            </AlertCard>
+          )}
+          {synchronizationError && (
+            <AlertCard title="Sincronização">{synchronizationError}</AlertCard>
+          )}
+          {walletId === null ? (
+            <p className="dashboard__status" role="status">
+              {isLoadingWallets
+                ? 'Carregando carteiras...'
+                : walletsError
+                  ? 'A lista de carteiras está indisponível. Tente novamente.'
+                  : 'Nenhuma carteira cadastrada. Crie uma carteira no menu lateral para começar.'}
+            </p>
+          ) : activeItem === 'Importação' ? (
+            <ImportTransactions
+              key={walletId}
+              walletId={walletId}
+              walletName={walletName}
+              onComplete={() => void refreshWalletInfo()}
+            />
+          ) : activeItem === 'Movimentações' ? (
+            <Transactions
+              key={walletId}
+              onBack={() => handleNavigate('Carteira')}
+              onAdd={() => setIsRegisteringTransaction(true)}
+            >
+              {isRegisteringTransaction && (
+                <TransactionForm
+                  key={`manual-${walletId}`}
+                  walletId={walletId}
+                  onClose={() => setIsRegisteringTransaction(false)}
+                  onComplete={() => void refreshWalletInfo()}
                 />
-              </>
-            ) : !walletInfoError ? (
-              <p className="dashboard__status" role="status">
-                Carregando informações da carteira...
-              </p>
-            ) : null}
-          </>
-        )}
-      </main>
-    </div>
+              )}
+            </Transactions>
+          ) : activeItem === 'Carteira' ? (
+            isViewingEquities ? (
+              <Equities
+                onBack={() => setIsViewingEquities(false)}
+                assetType={selectedAssetType}
+                walletName={walletName}
+                positions={walletAssets}
+                allocation={allocations.find(
+                  item => item.id === selectedAssetType,
+                )}
+                isLoading={isWalletRefreshing}
+                error={walletAssetsError}
+              />
+            ) : (
+              <Portfolio
+                onBack={() => setActiveItem('Visão geral')}
+                onOpenAsset={openAssetClass}
+                walletName={walletName}
+                positions={walletAssets}
+                allocations={allocations}
+                totalAmount={walletInfo?.patrimonioTotal ?? null}
+                isLoading={isWalletRefreshing}
+                error={walletAssetsError}
+              />
+            )
+          ) : (
+            <>
+              {isWalletRefreshing && !walletInfo ? (
+                <DashboardSkeleton />
+              ) : walletInfo ? (
+                <>
+                  <SummaryStrip walletInfo={walletInfo} />
+                  <div className="dashboard__top">
+                    {hasPatrimony ? (
+                      <PortfolioAllocation
+                        allocations={allocations}
+                        selectedClass={selectedClass}
+                        onSelect={openAssetClass}
+                        totalAmount={walletInfo.patrimonioTotal}
+                      />
+                    ) : (
+                      <p className="dashboard__status" role="status">
+                        Distribuição indisponível: valor de mercado não
+                        informado.
+                      </p>
+                    )}
+                    <RecentActivity />
+                  </div>
+                  {hasPatrimony && (
+                    <HoldingsPreview
+                      allocations={allocations}
+                      selectedClass={selectedClass}
+                      onSelect={openAssetClass}
+                      onOpenPortfolio={() => handleNavigate('Carteira')}
+                    />
+                  )}
+                </>
+              ) : !walletInfoError ? (
+                <p className="dashboard__status" role="status">
+                  Carregando informações da carteira...
+                </p>
+              ) : null}
+            </>
+          )}
+        </main>
+      </div>
+    </AlertProvider>
   );
 }
 

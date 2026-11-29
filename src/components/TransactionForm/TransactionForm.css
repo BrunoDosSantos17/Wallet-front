@@ -1,0 +1,150 @@
+.transaction-form-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #13251c66;
+  animation: transaction-overlay-in 200ms ease-out both;
+}
+.transaction-form {
+  background: var(--movement-surface);
+  border: 1px solid var(--movement-line);
+  border-radius: 14px;
+  padding: 24px;
+  width: min(600px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  color: var(--movement-ink);
+  animation: transaction-dialog-in 200ms ease-out both;
+}
+.transactions .transaction-form h2 {
+  margin: 0 0 12px;
+  font: 700 18px Georgia, serif;
+}
+.transaction-form p {
+  color: var(--movement-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.transaction-form fieldset {
+  border: 0;
+  margin: 20px 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.transaction-form legend {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.transaction-form label {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+.transaction-form input,
+.transaction-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--movement-line);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--movement-surface);
+  color: var(--movement-ink);
+  font: inherit;
+}
+.transaction-form input[placeholder="00,00"]::placeholder {
+  color: var(--movement-muted);
+  opacity: 0.7;
+}
+.transaction-form .transaction-form__price-feedback {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--movement-red);
+}
+.transaction-form button {
+  background: var(--movement-green);
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 10px 20px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+.transaction-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+.transaction-form .transaction-form__close {
+  background: var(--movement-red);
+}
+.transaction-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.transaction-form :is(input, select, button):focus-visible {
+  outline: 2px solid var(--movement-green);
+  outline-offset: 3px;
+}
+.transaction-form-overlay--closing {
+  animation: transaction-overlay-out 200ms ease-in both;
+}
+.transaction-form-overlay--closing .transaction-form {
+  animation: transaction-dialog-out 200ms ease-in both;
+}
+@keyframes transaction-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes transaction-overlay-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes transaction-dialog-in {
+  from { transform: translateY(16px); }
+  to { transform: translateY(0); }
+}
+@keyframes transaction-dialog-out {
+  from { transform: translateY(0); }
+  to { transform: translateY(16px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .transaction-form-overlay,
+  .transaction-form-overlay .transaction-form {
+    animation: none;
+  }
+}
+@media (max-width: 640px) {
+  .transaction-form fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.transaction-conversion-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(10 25 18 / 55%);
+}
+
+.transaction-conversion-overlay .transaction-form {
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+
+.transaction-form input[type="checkbox"] {
+  width: 24px;
+  min-height: 24px;
+  accent-color: var(--movement-green);
+}

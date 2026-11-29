@@ -50,17 +50,60 @@ describe('API — leituras canceláveis', () => {
   });
 
   it('normaliza tipo nulo para a classe OUTROS usada pelo resumo backend', async () => {
+    const position = {
+      ticker: 'ATIVO',
+      assetName: 'Ativo',
+      quantity: 0.125,
+      averagePrice: 10,
+      totalCost: 1.25,
+      currentPrice: null,
+      marketValue: null,
+      lastPriceUpdate: null,
+    };
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({
-          assetPositions: [{ assetType: null, ticker: 'ATIVO' }],
+          assetPositions: [{ ...position, assetType: null }],
         }),
       }),
     );
-    expect(await getWalletAssets(7)).toEqual([
-      { tipo: 'OUTROS', ticker: 'ATIVO' },
-    ]);
+    expect(await getWalletAssets(7)).toEqual([{ ...position, tipo: 'OUTROS' }]);
+  });
+
+  it('preserva todos os campos reais, inclusive zero e hora sem fuso', async () => {
+    const position = {
+      assetType: 'FII',
+      ticker: 'REAL11',
+      assetName: 'Fundo real',
+      quantity: 0,
+      averagePrice: 0,
+      totalCost: 0,
+      currentPrice: 12.34,
+      marketValue: 0,
+      lastPriceUpdate: '2026-11-18T09:10:11',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue({
+          ok: true,
+          json: async () => ({ assetPositions: [position] }),
+        }),
+    );
+    const { assetType, ...fields } = position;
+    expect(await getWalletAssets(12)).toEqual([{ ...fields, tipo: assetType }]);
+  });
+
+  it('404 rejeita leitura de posições sem inventar lista vazia', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 404 }),
+    );
+    await expect(getWalletAssets(999)).rejects.toThrow(
+      'Não foi possível carregar os ativos da carteira.',
+    );
   });
 });
