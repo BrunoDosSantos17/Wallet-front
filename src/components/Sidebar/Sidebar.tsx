@@ -197,6 +197,8 @@ export function Sidebar({
           <button
             className={`sidebar__nav-item ${activeItem === item.label ? 'sidebar__nav-item--active' : ''}`}
             key={item.label}
+            aria-label={item.label}
+            aria-current={activeItem === item.label ? 'page' : undefined}
             onClick={() => onNavigate(item.label)}
             type="button"
           >
@@ -207,6 +209,8 @@ export function Sidebar({
       </nav>
       <button
         aria-label="Importação: importar movimentações"
+        title="Importar movimentações"
+        aria-current={activeItem === 'Importação' ? 'page' : undefined}
         className={`sidebar__import ${activeItem === 'Importação' ? 'sidebar__import--active' : ''}`}
         onClick={() => onNavigate('Importação')}
         type="button"
@@ -216,7 +220,6 @@ export function Sidebar({
         </svg>
         <span className="sidebar__import-copy">
           <strong>Importação</strong>
-          <small>Importar movimentações</small>
         </span>
       </button>
       <div className="sidebar__spacer" />

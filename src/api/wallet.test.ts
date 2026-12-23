@@ -3,13 +3,12 @@ import {
   getWalletAssets,
   getWalletBasicInfo,
   getWallets,
-  refreshWalletBasicInfo,
 } from './wallet';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('API — leituras canceláveis', () => {
-  it('encaminha AbortSignal na lista, resumo, ativos e atualização', async () => {
+  it('encaminha AbortSignal na lista, resumo e ativos (somente leitura)', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: async () => [] })
@@ -22,12 +21,10 @@ describe('API — leituras canceláveis', () => {
     await getWallets(signal);
     await getWalletBasicInfo(7, signal);
     await getWalletAssets(7, signal);
-    await refreshWalletBasicInfo(7, signal);
     expect(fetchMock.mock.calls).toEqual([
       ['/api/wallet', { signal }],
       ['/api/wallet/infoBasica/7', { signal }],
       ['/api/wallet/7', { signal }],
-      ['/api/wallet/infoBasica/7/atualizar', { signal }],
     ]);
   });
 

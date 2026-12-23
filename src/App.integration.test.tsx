@@ -18,6 +18,7 @@ import {
   vi,
 } from 'vitest';
 import App from './App';
+import { historyPage } from './test/historyFixtures';
 
 // Real App, components, API mapper, fetch and HTTP; only the server is a controlled
 // contract fixture. The adapter resolves browser-relative URLs in Node's fetch.
@@ -68,8 +69,14 @@ beforeAll(async () => {
     const url = request.url!;
     requests.push(url);
     response.setHeader('Content-Type', 'application/json');
-    if (failPositions && url === '/api/wallet/7') {
+    if (url === '/api/wallet/scheduler/asset-price' && request.method === 'GET') {
+      response.setHeader('Cache-Control', 'no-store');
+      response.end(JSON.stringify({ enabled: false }));
+    } else if (failPositions && url === '/api/wallet/7') {
       response.writeHead(503).end(JSON.stringify({ message: 'Indisponível' }));
+    } else if (/^\/api\/wallet\/\d+\/transactions\?/.test(url)) {
+      const params = new URL(url, 'http://fixture').searchParams;
+      response.end(JSON.stringify(historyPage([], Number(params.get('page')), Number(params.get('size')))));
     } else if (url === '/api/wallet') {
       response.end(
         JSON.stringify([
@@ -462,6 +469,8 @@ describe('I1 — integração frontend HTTP local (não backend/banco real)', ()
           '/api/wallet',
           '/api/wallet/infoBasica/7',
           '/api/wallet/7',
+          '/api/wallet/7/transactions?page=0&size=5',
+          '/api/wallet/scheduler/asset-price',
           '/api/currencies/USD-BRL',
         ].includes(url),
       ),

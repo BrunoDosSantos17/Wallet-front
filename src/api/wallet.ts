@@ -9,7 +9,62 @@ import type {
   TransactionOptions,
 } from '../types/portfolio';
 import { AssetPriceSchedulerAction } from '../types/scheduler';
+import type { AssetPriceSchedulerState } from '../types/scheduler';
+import type { WalletPriceRefreshResult } from '../types/synchronization';
 import { exceedsUnitPriceLimit, UNIT_PRICE_LIMIT_MESSAGE } from '../utils/transactionPrice';
+import type { HistoryPage, HistoryQuery, HistoryTransaction } from '../types/history';
+import { isHistoryDate } from '../utils/history';
+
+export async function getTransactionHistory(
+  walletId: number,
+  query: HistoryQuery = {},
+  signal?: AbortSignal,
+): Promise<HistoryPage> {
+  const page = query.page ?? 0, size = query.size ?? 20;
+  if (!Number.isSafeInteger(walletId) || walletId < 1 ||
+      !Number.isSafeInteger(page) || page < 0 || !Number.isInteger(size) || size < 1 || size > 100 ||
+      page * size > 2147483647)
+    throw new Error('Página inválida ou tamanho fora do intervalo de 1 a 100.');
+  if ((query.type !== undefined && query.type !== 'BUY' && query.type !== 'SELL') ||
+      [query.from, query.to].some(value => value !== undefined && !isHistoryDate(value)) ||
+      (query.from && query.to && query.from > query.to))
+    throw new Error('Confira o tipo e o intervalo de datas.');
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (query.ticker !== undefined) {
+    const ticker = query.ticker.trim().toUpperCase();
+    if (!ticker) throw new Error('Ticker inválido.');
+    params.set('ticker', ticker);
+  }
+  for (const field of ['type', 'from', 'to'] as const)
+    if (query[field]) params.set(field, query[field]);
+  const response = await fetch(`${API_BASE_URL}/wallet/${walletId}/transactions?${params}`, { signal }).catch(() => {
+    throw new Error('Não foi possível atualizar o histórico. Tente novamente.');
+  });
+  if (!response.ok)
+    throw new Error(response.status === 404 ? 'Carteira não encontrada. Histórico indisponível.' :
+      response.status === 400 ? 'Filtros de histórico inválidos. Confira os campos.' :
+      'Não foi possível atualizar o histórico. Tente novamente.');
+  const data = await response.json().catch(() => { throw new Error('Resposta de histórico inválida.'); });
+  const meta = data?.page;
+  const integer = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
+  const nullableNumber = (v: unknown) => v == null || (typeof v === 'number' && Number.isFinite(v));
+  const nullableText = (v: unknown) => v == null || typeof v === 'string';
+  const validItem = (item: HistoryTransaction) => item && Number.isSafeInteger(item.id) && item.id > 0 &&
+    typeof item.ticker === 'string' && item.ticker.trim() &&
+    (item.type === 'BUY' || item.type === 'SELL') &&
+    [item.nameWallet, item.nameAsset].every(nullableText) &&
+    [item.quantity, item.price, item.originalPrice].every(nullableNumber) &&
+    [item.date, item.transactionDate, item.currency, item.originalCurrency, item.exchangeRate].every(nullableText);
+  if (!meta || meta.number !== page || meta.size !== size ||
+      !integer(meta.totalElements) || !integer(meta.totalPages) ||
+      meta.totalPages !== Math.ceil(meta.totalElements / size) ||
+      !Array.isArray(data.content) || data.content.length > size ||
+      data.content.length > Math.max(0, meta.totalElements - page * size) || !data.content.every(validItem) ||
+      new Set(data.content.map((item: HistoryTransaction) => item.id)).size !== data.content.length ||
+      (page >= meta.totalPages && data.content.length !== 0))
+    throw new Error('Resposta de histórico inválida.');
+  return data as HistoryPage;
+}
 
 const API_BASE_URL = '/api';
 
@@ -152,23 +207,42 @@ export async function getWalletBasicInfo(
 
 export async function refreshWalletBasicInfo(
   walletId: number,
-  signal?: AbortSignal,
-): Promise<WalletBasicInfo> {
+): Promise<WalletPriceRefreshResult> {
   const response = await fetch(
-    `${API_BASE_URL}/wallet/infoBasica/${walletId}/atualizar`,
-    { signal },
+    `${API_BASE_URL}/wallet/${walletId}/price-refresh`,
+    { method: 'POST' },
   );
-
-  if (!response.ok) {
-    throw new Error('Não foi possível atualizar as informações da carteira.');
+  if (response.status !== 200 && response.status !== 502 && response.status !== 504) {
+    throw new Error(response.status === 404 ? 'Carteira não encontrada.' :
+      'Não foi possível confirmar a sincronização. Confira os dados antes de tentar novamente.');
   }
+  const data = await response.json().catch(() => null);
+  const summary = data?.summary;
+  const nullableNumber = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value));
+  if (!summary || !nullableNumber(summary.patrimonioTotal) || !nullableNumber(summary.rendaMensalEst) ||
+      !Number.isSafeInteger(summary.ativosCarteira) || summary.ativosCarteira < 0 ||
+      !Array.isArray(summary.distribuicao) || !summary.distribuicao.every((item: WalletBasicInfo['distribuicao'][number]) =>
+        item && ['nomeAtivo', 'percentual', 'valor', 'quantidade'].every(key => typeof item[key as keyof typeof item] === 'string') &&
+        Number.isSafeInteger(item.quantidadeAtivos) && item.quantidadeAtivos >= 0) ||
+      !Array.isArray(summary.avisos) || !summary.avisos.every((item: unknown) => typeof item === 'string') ||
+      !Array.isArray(data.failedTickers) || !data.failedTickers.every((item: unknown) => typeof item === 'string' && item.trim()) ||
+      new Set(data.failedTickers).size !== data.failedTickers.length ||
+      (response.status !== 200 && data.failedTickers.length === 0))
+    throw new Error('Resposta de sincronização inválida. Confira os dados antes de tentar novamente.');
+  return { status: response.status, response: data };
+}
 
-  return response.json() as Promise<WalletBasicInfo>;
+export async function getAssetPriceScheduler(signal?: AbortSignal): Promise<AssetPriceSchedulerState> {
+  const response = await fetch(`${API_BASE_URL}/wallet/scheduler/asset-price`, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('Não foi possível consultar a atualização automática.');
+  const data = await response.json();
+  if (typeof data?.enabled !== 'boolean') throw new Error('Estado da atualização automática inválido.');
+  return { enabled: data.enabled };
 }
 
 export async function setAssetPriceScheduler(
   action: AssetPriceSchedulerAction,
-): Promise<void> {
+): Promise<string> {
   const response = await fetch(
     `${API_BASE_URL}/wallet/scheduler/asset-price/${action}`,
     { method: 'POST' },
@@ -177,6 +251,7 @@ export async function setAssetPriceScheduler(
   if (!response.ok) {
     throw new Error('Não foi possível alterar a sincronização automática.');
   }
+  return response.text();
 }
 
 interface WalletDetailsResponse {

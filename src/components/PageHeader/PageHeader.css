@@ -24,6 +24,17 @@
   display: flex;
   gap: 8px;
 }
+.synchronization-control {
+  display: grid;
+  gap: 6px;
+  max-width: 330px;
+}
+.synchronization-control > span,
+.synchronization-control > div[role="alert"] {
+  font-size: 11px;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
 .synchronization-toggle {
   align-items: center;
   background: #fff;

@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import './PageHeader.css';
 
 interface PageHeaderProps {
   isDarkTheme: boolean;
   isRefreshing: boolean;
-  isSynchronizationEnabled: boolean;
+  isSynchronizationEnabled: boolean | null;
   isSynchronizationUpdating: boolean;
+  synchronizationError: string | null;
+  onSynchronizationRetry: () => void;
   onRefresh: () => void;
   onSynchronizationToggle: () => void;
   onThemeToggle: () => void;
@@ -16,10 +18,13 @@ export function PageHeader({
   isRefreshing,
   isSynchronizationEnabled,
   isSynchronizationUpdating,
+  synchronizationError,
+  onSynchronizationRetry,
   onRefresh,
   onSynchronizationToggle,
   onThemeToggle,
 }: PageHeaderProps) {
+  const scopeId = useId();
   const [today, setToday] = useState(() => new Date());
   useEffect(() => {
     const interval = window.setInterval(() => setToday(new Date()), 60_000);
@@ -43,7 +48,8 @@ export function PageHeader({
         <p>Uma leitura simples de onde seu dinheiro está trabalhando.</p>
       </div>
       <div className="page-header__actions">
-        <div className="synchronization-toggle">
+        <div className="synchronization-control">
+        <div className="synchronization-toggle" aria-describedby={scopeId}>
           <button
             aria-label="Sincronizar dados da carteira"
             className="synchronization-toggle__icon"
@@ -57,22 +63,31 @@ export function PageHeader({
             </svg>
           </button>
           <span>Sincronização</span>
-          <b>{isSynchronizationEnabled ? 'AUTO' : 'MANUAL'}</b>
+          <b role="status">{isSynchronizationUpdating ? 'CONSULTANDO' : synchronizationError ? 'NÃO CONFIRMADO' : isSynchronizationEnabled === null ? 'DESCONHECIDO' : isSynchronizationEnabled ? 'AUTO' : 'MANUAL'}</b>
           <button
-            aria-checked={isSynchronizationEnabled}
+            aria-checked={isSynchronizationEnabled ?? undefined}
+            aria-describedby={scopeId}
             aria-label="Alternar sincronização automática de ações"
             className={`synchronization-toggle__switch ${
               isSynchronizationEnabled
                 ? 'synchronization-toggle__switch--on'
                 : ''
             }`}
-            disabled={isSynchronizationUpdating}
+            disabled={isSynchronizationUpdating || isSynchronizationEnabled === null || !!synchronizationError}
             onClick={onSynchronizationToggle}
-            role="switch"
+            role={isSynchronizationEnabled === null ? undefined : 'switch'}
             type="button"
           >
             <i aria-hidden="true" />
           </button>
+        </div>
+        <span id={scopeId}>Automática global · todas as carteiras desta instância</span>
+        {synchronizationError && (
+          <div role="alert">
+            {synchronizationError}{' '}
+            <button type="button" disabled={isSynchronizationUpdating} onClick={onSynchronizationRetry}>Consultar estado novamente</button>
+          </div>
+        )}
         </div>
         <button
           aria-label={isDarkTheme ? 'Ativar tema claro' : 'Ativar tema escuro'}

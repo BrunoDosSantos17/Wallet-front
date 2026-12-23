@@ -1,110 +1,56 @@
-import { useEffect, useRef, useState } from 'react';
-import type { OperationDetails as Details } from '../../types/transactions';
-import { formatCurrency } from '../../utils/formatters';
-import { loadOperationDetails } from './loadOperationDetails';
-import { AlertCard } from '../AlertCards/AlertCards';
-
-interface OperationDetailsProps {
-  operationId: string;
-  onClose: () => void;
-}
+import type { HistoryTransaction } from '../../types/history';
+import { formatHistoryDate, formatHistoryMoney } from '../../utils/history';
+import { formatPositionValue } from '../../utils/positions';
 
 export default function OperationDetails({
-  operationId,
+  operation,
   onClose,
-}: OperationDetailsProps) {
-  const [details, setDetails] = useState<Details | null>(null);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    heading.current?.focus();
-    loadOperationDetails(operationId)
-      .then(result => {
-        if (active) setDetails(result);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [operationId, attempt]);
-
-  const fields = details
-    ? [
-        ['Ticker', details.ticker],
-        [
-          details.type === 'BUY'
-            ? 'Instituição de compra'
-            : 'Instituição de venda',
-          details.institution ?? 'Não informada',
-        ],
-        ['Quantidade', `${details.quantity.toLocaleString('pt-BR')} ações`],
-        ['Valor da operação', formatCurrency(details.amount)],
-        [
-          'Data da operação',
-          new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' }).format(
-            new Date(`${details.date}T12:00:00`),
-          ),
-        ],
-      ]
-    : [];
-
+}: {
+  operation: HistoryTransaction;
+  onClose: () => void;
+}) {
+  const fields = [
+    ['Ticker', operation.ticker],
+    ['Ativo', operation.nameAsset ?? 'Indisponível'],
+    ['Quantidade', formatPositionValue(operation.quantity)],
+    [
+      'Preço unitário aplicado',
+      formatHistoryMoney(operation.price, operation.currency),
+    ],
+    ['Moeda aplicada', operation.currency ?? 'Indisponível'],
+    [
+      'Preço unitário original',
+      formatHistoryMoney(operation.originalPrice, operation.originalCurrency),
+    ],
+    ['Moeda original', operation.originalCurrency ?? 'Indisponível'],
+    [
+      'Taxa de câmbio aplicada',
+      operation.exchangeRate && /^\d+(\.\d+)?$/.test(operation.exchangeRate)
+        ? operation.exchangeRate.replace('.', ',')
+        : 'Indisponível',
+    ],
+    ['Data da operação', formatHistoryDate(operation.transactionDate)],
+    ['Data de registro', formatHistoryDate(operation.date)],
+  ];
   return (
     <section
       className="transactions__details card"
       aria-labelledby="operation-details-title"
     >
-      <header>
-        <h2 id="operation-details-title" ref={heading} tabIndex={-1}>
-          Visualizar operação
-        </h2>
-        <button
-          type="button"
-          className="transactions__icon"
-          aria-label="Fechar detalhes da operação"
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </header>
-      <small>Demonstração · não representa uma operação da sua carteira</small>
-      {error ? (
-        <AlertCard title="Detalhes da operação">
-          <p>Não foi possível carregar os detalhes da operação.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setError(false);
-              setAttempt(value => value + 1);
-            }}
-          >
-            Tentar novamente
-          </button>
-        </AlertCard>
-      ) : details ? (
-        <>
-          <span
-            className={`transactions__badge transactions__badge--${details.type.toLowerCase()}`}
-          >
-            {details.type === 'BUY' ? 'Compra' : 'Venda'}
-          </span>
-          <p>Detalhes da operação selecionada</p>
-          <dl>
-            {fields.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      ) : (
-        <p role="status">Carregando detalhes da operação...</p>
-      )}
+      <span
+        className={`transactions__badge transactions__badge--${operation.type.toLowerCase()}`}
+      >
+        {operation.type === 'BUY' ? 'Compra' : 'Venda'}
+      </span>
+      <p>Dados da operação selecionada · sem consulta adicional</p>
+      <dl>
+        {fields.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
       <footer>
         <button type="button" onClick={onClose}>
           Fechar
