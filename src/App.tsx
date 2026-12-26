@@ -1,11 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  getWalletAssets,
-  getWalletBasicInfo,
-  getWallets,
-  refreshWalletBasicInfo,
-  setAssetPriceScheduler,
-} from './api/wallet';
+import { useCallback, useEffect, useState } from 'react';
+import { getWallets } from './api/wallet';
+import { useWalletInfo } from './hooks/useWalletInfo';
+import { useAssetPriceScheduler } from './hooks/useAssetPriceScheduler';
 import { DashboardSkeleton } from './components/DashboardSkeleton/DashboardSkeleton';
 import { ImportTransactions } from './components/ImportTransactions/ImportTransactions';
 import { HoldingsPreview } from './components/HoldingsPreview/HoldingsPreview';
@@ -25,7 +21,6 @@ import type {
   WalletBasicInfo,
   WalletResponse,
 } from './types/portfolio';
-import { AssetPriceSchedulerAction } from './types/scheduler';
 import './App.css';
 import {
   AlertCard,
@@ -67,55 +62,41 @@ function toAllocation(
 function App() {
   const [activeItem, setActiveItem] = useState('Visão geral');
   const [isRegisteringTransaction, setIsRegisteringTransaction] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const [selectedClass, setSelectedClass] = useState<AssetClass | null>(null);
   const [isDarkTheme, setIsDarkTheme] = useState(false);
   const [isViewingEquities, setIsViewingEquities] = useState(false);
   const [selectedAssetType, setSelectedAssetType] = useState('STOCK');
-  const [selectedWallet, setSelectedWallet] = useState<WalletResponse | null>(
-    null,
-  );
+  const {
+    selectedWallet,
+    activateWallet,
+    isCurrentWallet,
+    walletInfo,
+    walletAssets,
+    walletInfoError,
+    walletAssetsError,
+    isWalletRefreshing,
+    refreshWalletInfo,
+    synchronizePrices,
+    isSynchronizing,
+    synchronizationMessage,
+  } = useWalletInfo();
   const walletId = selectedWallet?.id ?? null;
   const walletName = selectedWallet?.name ?? 'Nenhuma carteira selecionada';
   const [wallets, setWallets] = useState<WalletResponse[]>([]);
   const [isLoadingWallets, setIsLoadingWallets] = useState(true);
   const [walletsError, setWalletsError] = useState<string | null>(null);
   const [walletListAttempt, setWalletListAttempt] = useState(0);
-  const [walletInfo, setWalletInfo] = useState<WalletBasicInfo | null>(null);
-  const [walletAssets, setWalletAssets] = useState<WalletAsset[] | null>(null);
-  const [walletInfoError, setWalletInfoError] = useState<string | null>(null);
-  const [walletAssetsError, setWalletAssetsError] = useState<string | null>(
-    null,
-  );
-  const [synchronizationError, setSynchronizationError] = useState<
-    string | null
-  >(null);
-  const request = useRef({
-    version: 0,
-    controller: null as AbortController | null,
-  });
-  const activeWalletId = useRef<number | null>(null);
-  const [isWalletRefreshing, setIsWalletRefreshing] = useState(true);
-  const [isSynchronizationEnabled, setIsSynchronizationEnabled] =
-    useState(true);
-  const [isSynchronizationUpdating, setIsSynchronizationUpdating] =
-    useState(false);
+  const scheduler = useAssetPriceScheduler();
 
   const selectWallet = useCallback((wallet: WalletResponse) => {
     setIsRegisteringTransaction(false);
-    activeWalletId.current = wallet.id;
-    request.current.version += 1;
-    request.current.controller?.abort();
-    setSelectedWallet(wallet);
-    setWalletInfo(null);
-    setWalletAssets(null);
-    setWalletInfoError(null);
-    setWalletAssetsError(null);
+    activateWallet(wallet);
     setSelectedClass(null);
-    setIsWalletRefreshing(true);
     setActiveItem('Visão geral');
     setIsViewingEquities(false);
-  }, []);
+  }, [activateWallet]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,83 +119,11 @@ function App() {
     };
   }, [walletListAttempt, selectWallet]);
 
-  const refreshWalletInfo = useCallback(
-    async (shouldUpdate = false) => {
-      if (walletId === null || walletId !== activeWalletId.current) return;
-      request.current.controller?.abort();
-      const controller = new AbortController();
-      const version = ++request.current.version;
-      request.current.controller = controller;
-      setIsWalletRefreshing(true);
-
-      const [basicInfo, assets] = await Promise.allSettled([
-        shouldUpdate
-          ? refreshWalletBasicInfo(walletId, controller.signal)
-          : getWalletBasicInfo(walletId, controller.signal),
-        getWalletAssets(walletId, controller.signal),
-      ]);
-      // Abort alone is not enough: a response may already have completed.
-      if (version !== request.current.version || controller.signal.aborted)
-        return;
-
-      if (basicInfo.status === 'fulfilled') {
-        setWalletInfo(basicInfo.value);
-        setWalletInfoError(null);
-      } else {
-        setWalletInfoError('Não foi possível carregar os dados da carteira.');
-      }
-      if (assets.status === 'fulfilled') {
-        setWalletAssets(assets.value);
-        setWalletAssetsError(null);
-      } else {
-        setWalletAssetsError(
-          'Não foi possível atualizar os ativos. Posições e contagem por classe podem estar desatualizadas ou indisponíveis.',
-        );
-      }
-      setIsWalletRefreshing(false);
-    },
-    [walletId],
-  );
-
-  useEffect(() => {
-    const currentRequest = request.current;
-    const initialRefreshId = window.setTimeout(() => {
-      void refreshWalletInfo();
-    }, 0);
-    const intervalId = window.setInterval(
-      () => {
-        void refreshWalletInfo();
-      },
-      5 * 60 * 1000,
-    );
-
-    return () => {
-      window.clearTimeout(initialRefreshId);
-      window.clearInterval(intervalId);
-      currentRequest.version += 1;
-      currentRequest.controller?.abort();
-    };
-  }, [refreshWalletInfo]);
-
-  async function handleSynchronizationToggle() {
-    const nextState = !isSynchronizationEnabled;
-    const action = nextState
-      ? AssetPriceSchedulerAction.Activate
-      : AssetPriceSchedulerAction.Deactivate;
-
-    setIsSynchronizationUpdating(true);
-    setSynchronizationError(null);
-
-    try {
-      await setAssetPriceScheduler(action);
-      setIsSynchronizationEnabled(nextState);
-    } catch {
-      setSynchronizationError(
-        'Não foi possível alterar a sincronização automática.',
-      );
-    } finally {
-      setIsSynchronizationUpdating(false);
-    }
+  function handleTransactionsComplete() {
+    // The POST/import is already confirmed. GET failures remain independent.
+    if (!isCurrentWallet()) return;
+    setHistoryVersion(version => version + 1);
+    void refreshWalletInfo();
   }
 
   function handleNavigate(item: string) {
@@ -274,11 +183,13 @@ function App() {
           {walletId !== null && isOverview && (
             <PageHeader
               isDarkTheme={isDarkTheme}
-              isRefreshing={isWalletRefreshing}
-              isSynchronizationEnabled={isSynchronizationEnabled}
-              isSynchronizationUpdating={isSynchronizationUpdating}
-              onRefresh={() => void refreshWalletInfo(true)}
-              onSynchronizationToggle={() => void handleSynchronizationToggle()}
+              isRefreshing={isWalletRefreshing || isSynchronizing}
+              isSynchronizationEnabled={scheduler.enabled}
+              isSynchronizationUpdating={scheduler.loading || scheduler.updating}
+              synchronizationError={scheduler.error}
+              onSynchronizationRetry={scheduler.retry}
+              onRefresh={() => void synchronizePrices()}
+              onSynchronizationToggle={() => void scheduler.toggle()}
               onThemeToggle={() => setIsDarkTheme(isDark => !isDark)}
             />
           )}
@@ -291,8 +202,8 @@ function App() {
               {walletAssetsError}
             </AlertCard>
           )}
-          {synchronizationError && (
-            <AlertCard title="Sincronização">{synchronizationError}</AlertCard>
+          {synchronizationMessage && (
+            <AlertCard key={`${walletId}:${synchronizationMessage}`} title="Sincronização">{synchronizationMessage}</AlertCard>
           )}
           {walletId === null ? (
             <p className="dashboard__status" role="status">
@@ -307,11 +218,14 @@ function App() {
               key={walletId}
               walletId={walletId}
               walletName={walletName}
-              onComplete={() => void refreshWalletInfo()}
+              onComplete={handleTransactionsComplete}
             />
           ) : activeItem === 'Movimentações' ? (
             <Transactions
               key={walletId}
+              walletId={walletId}
+              refreshVersion={historyVersion}
+              registrationOpen={isRegisteringTransaction}
               onBack={() => handleNavigate('Carteira')}
               onAdd={() => setIsRegisteringTransaction(true)}
             >
@@ -320,7 +234,7 @@ function App() {
                   key={`manual-${walletId}`}
                   walletId={walletId}
                   onClose={() => setIsRegisteringTransaction(false)}
-                  onComplete={() => void refreshWalletInfo()}
+                  onComplete={handleTransactionsComplete}
                 />
               )}
             </Transactions>
@@ -370,7 +284,7 @@ function App() {
                         informado.
                       </p>
                     )}
-                    <RecentActivity />
+                    <RecentActivity key={walletId} walletId={walletId} refreshVersion={historyVersion} />
                   </div>
                   {hasPatrimony && (
                     <HoldingsPreview

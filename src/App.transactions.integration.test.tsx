@@ -18,6 +18,7 @@ import {
   vi,
 } from 'vitest';
 import App from './App';
+import { historyPage } from './test/historyFixtures';
 
 // Real App/API/fetch over loopback HTTP, controlled contract fixtures only.
 // This is not a Spring/H2/PostgreSQL/browser integration test.
@@ -95,7 +96,10 @@ beforeAll(async () => {
       return;
     }
     reads.push(url);
-    if (url === '/api/wallet') {
+    if (/^\/api\/wallet\/\d+\/transactions\?/.test(url)) {
+      const params = new URL(url, 'http://fixture').searchParams;
+      response.end(JSON.stringify(historyPage([], Number(params.get('page')), Number(params.get('size')))));
+    } else if (url === '/api/wallet') {
       response.end(
         JSON.stringify(
           emptyWallets
@@ -106,6 +110,9 @@ beforeAll(async () => {
               ],
         ),
       );
+    } else if (url === '/api/wallet/scheduler/asset-price' && request.method === 'GET') {
+      response.setHeader('Cache-Control', 'no-store');
+      response.end(JSON.stringify({ enabled: false }));
     } else if (url.includes('/infoBasica/')) {
       if (committed && failRefresh) {
         response.writeHead(503).end('{}');
@@ -202,9 +209,22 @@ async function start() {
   render(<App />);
   await screen.findByRole('region', { name: 'Resumo da carteira' });
   fireEvent.click(screen.getByRole('button', { name: 'Movimentações' }));
+  await screen.findByRole('table');
   expect(screen.queryByRole('dialog')).toBeNull();
-  screen.getByRole('button', { name: 'Registrar operação' }).focus();
-  fireEvent.click(screen.getByRole('button', { name: 'Registrar operação' }));
+  const add = screen.getByRole('button', { name: 'Registrar operação' });
+  const overflow = document.body.style.overflow;
+  add.focus();
+  fireEvent.click(add);
+  return { add, overflow };
+}
+async function expectRegistrationClosed({ add, overflow }: Awaited<ReturnType<typeof start>>) {
+  // The dialog can disappear before React runs the passive cleanup.
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.style.overflow).toBe(overflow);
+    expect(document.activeElement).toBe(add);
+    expect(screen.getByRole('button', { name: 'Registrar operação' })).toBe(add);
+  });
 }
 async function fill(type = 'BUY') {
   await screen.findByRole('option', { name: 'Real' });
@@ -241,12 +261,13 @@ function metric() {
 }
 
 it('viewport HTTP: escopo acompanha navegação, popup e alerta ficam fora da lista e voltar restaura página normal', async () => {
-  await start();
+  const registration = await start();
   const shell = document.querySelector('.app-shell')!;
   expect(shell.classList.contains('app-shell--transactions')).toBe(true);
   const main = screen.getByRole('main');
   const movements = screen.getByRole('region', { name: 'Movimentações' });
-  const list = movements.querySelector('.transactions__scroll')!;
+  expect(movements.querySelector('.transactions__scroll')).toBeNull();
+  const list = movements.querySelector('.transactions__results')!;
   expect(main.contains(movements)).toBe(true);
   expect(list.contains(screen.getByRole('table'))).toBe(true);
   for (const control of [
@@ -266,8 +287,7 @@ it('viewport HTTP: escopo acompanha navegação, popup e alerta ficam fora da li
   expect(list.contains(alert)).toBe(false);
   expect(shell.classList.contains('app-shell--transactions')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Registrar operação' }));
+  await expectRegistrationClosed(registration);
   fireEvent.click(screen.getByRole('button', { name: /Voltar para carteira/ }));
   expect(shell.classList.contains('app-shell--transactions')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Visão geral' }));
@@ -413,14 +433,14 @@ describe('I2 — integração frontend HTTP local com fixtures', () => {
     const price = screen.getByLabelText('Preço unitário') as HTMLInputElement;
     const previous = price.value;
     fireEvent.change(price, { target: { value } });
-    const feedback = screen.getByRole('status');
+    const feedback = within(screen.getByRole('dialog')).getByRole('status');
     expect(feedback.textContent).toContain('Preço unitário deve ser no máximo 1.000.000,00.');
     expect(price.getAttribute('aria-describedby')).toBe(feedback.id);
     expect(price.value).toBe(previous);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(bodies).toHaveLength(0);
     fireEvent.change(price, { target: { value: '1000000,00' } });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByRole('status')).toBeNull();
     fireEvent.submit(screen.getByRole('form', { name: 'Registro manual de operação' }));
     await screen.findByText('Operação registrada');
     expect(bodies).toHaveLength(1);
@@ -442,14 +462,14 @@ describe('I2 — integração frontend HTTP local com fixtures', () => {
     fireEvent.change(price, { target: { value: '1000000,00' } });
     fireEvent.change(price, { target: { value: '1000000,01' } });
     expect(price.value).toBe('1000000,00');
-    expect(screen.getByRole('status').textContent).toContain('mantém o último valor válido');
+    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('mantém o último valor válido');
     // Direct submit exercises the implicit-Enter handler, not native browser keyboard navigation.
     fireEvent.submit(screen.getByRole('form', { name: 'Registro manual de operação' }));
     await screen.findByText('Operação registrada');
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain('"price":1000000.00');
     expect(quoteReads).toBe(0);
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByRole('status')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Visão geral' }));
     await waitFor(() => expect(metric()).toContain('321,00'));
   });
@@ -551,14 +571,12 @@ describe('I2 — integração frontend HTTP local com fixtures', () => {
   });
 
   it('popup fecha após saída sem POST, restaura + e reabre limpo para registro', async () => {
-    await start();
+    const registration = await start();
     await fill('SELL');
     fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
     expect(screen.getByRole('dialog').parentElement!.className).toContain('--closing');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await expectRegistrationClosed(registration);
     expect(bodies).toHaveLength(0);
-    // The actual + is retained in the DOM through closing.
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Registrar operação' }));
     fireEvent.click(screen.getByRole('button', { name: 'Registrar operação' }));
     expect((screen.getByLabelText('Ticker') as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText('Tipo de operação') as HTMLSelectElement).value).toBe('BUY');
@@ -709,7 +727,7 @@ describe('I2 — integração frontend HTTP local com fixtures', () => {
       holdPost = true;
       await start();
       expect(screen.getByRole('dialog').textContent).not.toMatch(/Reserva|ID 7|Tipo validado|Carteira de destino/);
-      expect(screen.getByText('Prévia de demonstração.')).toBeTruthy();
+      expect(screen.queryByText('Prévia de demonstração.')).toBeNull();
       expect(document.activeElement).toBe(
         screen.getByRole('heading', { name: 'Registrar compra ou venda' }),
       );

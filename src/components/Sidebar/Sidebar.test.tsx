@@ -18,6 +18,23 @@ const defaults = {
 };
 
 describe('Sidebar — carteiras controladas pelo App', () => {
+  it('mantém guias nomeadas e destaca só a página atual mesmo recolhida', () => {
+    const onNavigate = vi.fn();
+    render(
+      <Sidebar
+        {...defaults}
+        isExpanded={false}
+        activeItem="Movimentações"
+        onNavigate={onNavigate}
+      />,
+    );
+    expect(screen.getByRole('button', { current: 'page' })).toBe(
+      screen.getByRole('button', { name: 'Movimentações' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Carteira' }));
+    expect(onNavigate).toHaveBeenCalledWith('Carteira');
+  });
+
   it('mostra lista vazia e mantém criação acessível', () => {
     render(<Sidebar {...defaults} />);
     fireEvent.click(screen.getByRole('button', { name: /⇄\s*Nenhuma/ }));

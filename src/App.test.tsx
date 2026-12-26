@@ -18,8 +18,10 @@ vi.mock('./api/wallet', () => ({
   getWalletAssets: vi.fn(),
   refreshWalletBasicInfo: vi.fn(),
   setAssetPriceScheduler: vi.fn(),
+  getAssetPriceScheduler: vi.fn(),
   createWallet: vi.fn(),
   importWalletTransactions: vi.fn(),
+  getTransactionHistory: vi.fn(),
 }));
 
 const wallets = [
@@ -59,7 +61,16 @@ describe('I4 — seleção e carregamento', () => {
     vi.mocked(api.getWallets).mockResolvedValue(wallets);
     vi.mocked(api.getWalletBasicInfo).mockResolvedValue(summary());
     vi.mocked(api.getWalletAssets).mockResolvedValue([]);
-    vi.mocked(api.refreshWalletBasicInfo).mockResolvedValue(summary(900));
+    vi.mocked(api.refreshWalletBasicInfo).mockImplementation(async () => {
+      vi.mocked(api.getWalletBasicInfo).mockResolvedValue(summary(900));
+      return { status: 200, response: { summary: summary(900), failedTickers: [] } };
+    });
+    vi.mocked(api.getAssetPriceScheduler).mockResolvedValue({ enabled: true });
+    vi.mocked(api.setAssetPriceScheduler).mockImplementation(async () => {
+      vi.mocked(api.getAssetPriceScheduler).mockResolvedValue({ enabled: false });
+      return 'Atualização automática de preços desativada';
+    });
+    vi.mocked(api.getTransactionHistory).mockResolvedValue({content: [], page: {number: 0, size: 5, totalElements: 0, totalPages: 0}});
   });
   afterEach(() => vi.useRealTimers());
 
@@ -164,7 +175,7 @@ describe('I4 — seleção e carregamento', () => {
       screen.getByRole('button', { name: 'Sincronizar dados da carteira' }),
     );
     await waitFor(() => expect(displayedTotal()).toContain('900,00'));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/contagem por classe/)).toBeNull();
   });
 
   it('mantém dados anteriores da mesma carteira e mostra erro de atualização', async () => {
@@ -330,7 +341,26 @@ describe('I4 — seleção e carregamento', () => {
     await screen.findByRole('region', { name: 'Resumo da carteira' });
     expect(screen.getByText('1 ativos')).toBeTruthy();
     expect(screen.queryByText(/0.125 ativos/)).toBeNull();
-    expect(screen.getByText(/Histórico indisponível/)).toBeTruthy();
+    expect(await screen.findByText('Nenhuma movimentação recente.')).toBeTruthy();
+  });
+
+  it('desativar o agendador não recarrega a carteira nem impede atualização manual', async () => {
+    render(<App />);
+    await screen.findByRole('region', { name: 'Resumo da carteira' });
+    const toggle = screen.getByRole('switch', { name: /sincronização automática/ });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    expect(api.setAssetPriceScheduler).toHaveBeenCalledWith('DESATIVAR');
+    expect(api.getWalletAssets).toHaveBeenCalledOnce();
+    expect(api.refreshWalletBasicInfo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar dados da carteira' }));
+    await waitFor(() => expect(displayedTotal()).toContain('900'));
+    expect(api.getWalletBasicInfo).toHaveBeenCalledTimes(2);
+    expect(api.getWalletAssets).toHaveBeenCalledTimes(2);
+    expect(api.refreshWalletBasicInfo).toHaveBeenCalledWith(
+      7,
+    );
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
   it('alertas ficam abaixo do cabeçalho e não substituem os controles de sincronização', async () => {
@@ -343,7 +373,7 @@ describe('I4 — seleção e carregamento', () => {
     await screen.findByRole('alert');
     const region = screen.getByLabelText('Alertas');
     expect(within(region).getByRole('alert').textContent).toContain(
-      'dados da carteira',
+      'confirmar a sincronização',
     );
     const synchronization = screen.getByRole('switch', {
       name: 'Alternar sincronização automática de ações',
@@ -371,7 +401,7 @@ describe('I4 — seleção e carregamento', () => {
     await screen.findByRole('region', { name: 'Resumo da carteira' });
     fireEvent.click(screen.getByRole('button', { name: 'Movimentações' }));
     expect(screen.getByRole('heading', { name: 'Movimentações' })).toBeTruthy();
-    expect(screen.getByText('Prévia de demonstração.')).toBeTruthy();
+    expect(screen.queryByText('Prévia de demonstração.')).toBeNull();
     expect(
       screen.queryByRole('region', { name: 'Visualizar operação' }),
     ).toBeNull();
