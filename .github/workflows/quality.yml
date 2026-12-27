@@ -1,0 +1,27 @@
+name: Wallet Front CI
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Wallet Front - Quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Reduzir para zero após ajustar Equities.tsx.
+      - run: npm run lint -- --max-warnings 1
+      - run: npm run build
+      - run: npm run test:coverage -- --coverage.thresholds.lines=90 --coverage.thresholds.branches=90
